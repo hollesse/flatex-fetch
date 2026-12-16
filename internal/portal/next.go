@@ -191,6 +191,39 @@ func (c *Client) nextScrollAll(docs []Document, stopEarly func([]Document) bool)
 		nextMaxScrollPages, len(docs))
 }
 
+// nextWindowCap is the most entries flatex-next renders for one date range.
+// Confirmed live on flatex.de (2026-12-17): a 2021..2026 range came back
+// with exactly the newest 100 entries, and scrolling did not extend it.
+const nextWindowCap = 100
+
+// nextListDocumentsSplit lists [from, to] and, whenever a window comes back
+// full (nextWindowCap entries), lists its two halves instead, so no window
+// ever relies on pagination. Each document keeps the exact window it came
+// from, which Download replays. A single day that is still full is returned
+// as is, with a warning, since it cannot be split further.
+func (c *Client) nextListDocumentsSplit(from, to time.Time) ([]Document, error) {
+	docs, err := c.nextListDocuments(from, to)
+	if err != nil || len(docs) < nextWindowCap {
+		return docs, err
+	}
+	days := int(to.Sub(from).Hours() / 24)
+	if days < 1 {
+		c.logf("  %s: %d document(s) on a single day, some may be missing", from.Format("2006-01-02"), len(docs))
+		return docs, nil
+	}
+	c.logf("  %s..%s: window full (%d), splitting", from.Format("2006-01-02"), to.Format("2006-01-02"), len(docs))
+	mid := from.AddDate(0, 0, days/2)
+	older, err := c.nextListDocumentsSplit(from, mid)
+	if err != nil {
+		return nil, err
+	}
+	newer, err := c.nextListDocumentsSplit(mid.AddDate(0, 0, 1), to)
+	if err != nil {
+		return nil, err
+	}
+	return append(older, newer...), nil
+}
+
 // nextListDocuments lists [from, to] for a flatex-next session: open the
 // archive, apply the date range, then keep requesting with an increasing
 // scrollposition until a request stops returning more entries than the

@@ -580,7 +580,7 @@ type Document struct {
 // listing mechanism entirely — see nextListDocuments.
 func (c *Client) ListDocumentsDetailed(from, to time.Time) ([]Document, error) {
 	if c.variant == variantNext {
-		return c.nextListDocuments(from, to)
+		return c.nextListDocumentsSplit(from, to)
 	}
 	return c.windowedDocuments(from, to)
 }
