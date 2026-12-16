@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -116,7 +117,39 @@ func downloadLocationNext(body string) (string, error) {
 			return m[1], nil
 		}
 	}
-	return "", errors.New("no download in response (document not found or already removed?)")
+	return "", fmt.Errorf("no download in response (document not found or already removed?); got %s", summarizeCommands(resp.Commands))
+}
+
+// reScriptCall captures the leading call target of an "execute" script
+// (e.g. "DocumentViewer.display"), never its arguments, which may carry
+// session tokens.
+var reScriptCall = regexp.MustCompile(`^\s*([A-Za-z_$][\w$.]*)`)
+
+// summarizeCommands summarizes an AJAX response for diagnostics without
+// leaking session data: command names, the called function for "execute",
+// and the target ids for "replacePortions".
+func summarizeCommands(cmds []ajaxCommand) string {
+	if len(cmds) == 0 {
+		return "no commands"
+	}
+	parts := make([]string, 0, len(cmds))
+	for _, cmd := range cmds {
+		part := cmd.Command
+		switch cmd.Command {
+		case "execute":
+			if m := reScriptCall.FindStringSubmatch(cmd.Script); m != nil {
+				part += "[" + m[1] + "]"
+			}
+		case "replacePortions":
+			var ids []string
+			for i := 0; i < len(cmd.DeltasToApply); i += 2 {
+				ids = append(ids, cmd.DeltasToApply[i])
+			}
+			part += "[" + strings.Join(ids, ",") + "]"
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, " | ")
 }
 
 // ResolvePath computes a document's final destination directory and
